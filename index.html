@@ -1,0 +1,83 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CryptoCompass</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#14213d"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--bg:#f2f5f1;--ink:#14213d;--mut:#5b667a;--card:#fff;--ln:#d5ddd6;--up:#1b7f5c;--dn:#b5383f;--warn:#c27c0e}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1626;--ink:#e8edf5;--mut:#98a4b8;--card:#16213a;--ln:#27345290;--up:#4cc79a;--dn:#f0757c;--warn:#e8b04a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif;padding:0 14px 40px;max-width:640px;margin:auto}
+h1{font:700 26px Georgia,serif;margin:18px 0 2px}h2{font:700 19px Georgia,serif;margin:0 0 8px}.sub{color:var(--mut);font-size:14px;margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:14px;margin:12px 0}
+select,input,button{font:inherit;padding:10px;border-radius:8px;border:1px solid var(--ln);background:var(--card);color:var(--ink);width:100%}
+button{background:var(--ink);color:var(--bg);font-weight:600;border:0}.row{display:flex;gap:8px}.row>*{flex:1}
+.verdict{font:700 24px Georgia,serif}.up{color:var(--up)}.dn{color:var(--dn)}.wn{color:var(--warn)}
+table{width:100%;border-collapse:collapse;font-size:14px}td{padding:6px 0;border-bottom:1px solid var(--ln);vertical-align:top}td:last-child{text-align:right;font-weight:600}
+small,.note{color:var(--mut);font-size:13px}canvas{width:100%;height:150px}details{margin:6px 0}summary{font-weight:600;cursor:pointer}
+.risk{border-left:4px solid var(--warn);padding-left:10px}
+</style></head><body>
+<h1>CryptoCompass</h1><p class="sub">Live data, math-based reading of risk and odds. Not predictions, not financial advice.</p>
+
+<div class="card"><div class="row"><select id="coin"></select><button id="go">Analyze</button></div><small id="stat"></small></div>
+<div id="out"></div>
+
+<div class="card"><h2>Position size calculator</h2>
+<div class="row"><input id="cap" type="number" inputmode="decimal" placeholder="Money you can lose entirely ($)" value="100"><input id="rk" type="number" inputmode="decimal" placeholder="Risk per trade %" value="1"></div>
+<p class="note">Size = (money × risk%) ÷ stop distance. Runs after you analyze a coin.</p><div id="size"></div></div>
+
+<div class="card"><h2>Where to buy (check each yourself)</h2>
+<p><b>Start with a big, regulated exchange</b> with 2-step login, proof of reserves and a long track record. Binance, Bybit and Kraken are widely used; Coinbase is regulated but does not support every country. Availability in Sri Lanka, local-currency options (Binance P2P lists LKR sellers) and the Central Bank's warnings change often, so read the exchange's country page and CBSL notices first.</p>
+<p><b>Rules for day one:</b> buy only BTC or ETH, start with an amount you can lose, never send coins to anyone who "guarantees" profit, never share seed phrases, turn on authenticator-app 2FA (not SMS), and compare the fee before you buy (spot trading fees are often 0.1% or less, card purchases cost far more).</p></div>
+
+<div class="card"><h2>What the numbers mean</h2>
+<details><summary>Derivative (slope and curvature)</summary><p class="note">First derivative = how fast the smoothed price is rising per day. Second derivative = whether that rise is speeding up or slowing down. Both are noisy, so they only add or remove confidence.</p></details>
+<details><summary>Integral (pressure)</summary><p class="note">Adds up, over 30 days (trapezoid rule), how far price sat above or below its 20-day average. Large positive = long, stretched run-up that can snap back.</p></details>
+<details><summary>Probability (Monte Carlo)</summary><p class="note">3,000 random 30-day price paths using this coin's own measured volatility and zero assumed drift. It shows the range of outcomes, not which one will happen.</p></details>
+<details><summary>RSI, MACD, Bollinger</summary><p class="note">RSI under 30 means sold hard, over 70 means bought hard. MACD compares fast and slow averages for momentum. Bollinger %B shows where price sits in its normal band.</p></details>
+<details><summary>Why no app can promise profit</summary><p class="note">If a pattern worked reliably, traders would trade it away until it stopped working. Most short-term traders lose money after fees. This tool's honest job is to size risk and show odds.</p></details></div>
+<script>
+const COINS={bitcoin:'Bitcoin BTC',ethereum:'Ethereum ETH',solana:'Solana SOL',binancecoin:'BNB',ripple:'XRP',cardano:'Cardano ADA',dogecoin:'Dogecoin DOGE',chainlink:'Chainlink LINK'};
+const $=i=>document.getElementById(i),f=(x,d=2)=>Number(x).toLocaleString('en',{maximumFractionDigits:d});
+$('coin').innerHTML=Object.entries(COINS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+const sma=(a,n)=>a.map((_,i)=>i<n-1?null:a.slice(i-n+1,i+1).reduce((x,y)=>x+y)/n);
+const ema=(a,n)=>{const k=2/(n+1);let e=a[0];return a.map((v,i)=>i?(e=v*k+e*(1-k)):e)};
+const sd=a=>{const m=a.reduce((x,y)=>x+y)/a.length;return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/(a.length-1))};
+function rsi(p,n=14){let g=0,l=0;for(let i=1;i<=n;i++){const d=p[i]-p[i-1];d>0?g+=d:l-=d}g/=n;l/=n;for(let i=n+1;i<p.length;i++){const d=p[i]-p[i-1];g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n}return l==0?100:100-100/(1+g/l)}
+function mc(S,sig,days,N=3000){const r=[];for(let i=0;i<N;i++){let x=0;for(let d=0;d<days;d++){const u=Math.random()||1e-9;x+=-.5*sig*sig+sig*Math.sqrt(-2*Math.log(u))*Math.cos(6.2831853*Math.random())}r.push(S*Math.exp(x))}return r.sort((a,b)=>a-b)}
+async function get(id){const key='cc_'+id;try{const r=await fetch(`https://api.coingecko.com/api/v3/coins/${id}/market_chart?vs_currency=usd&days=180&interval=daily`);if(!r.ok)throw 0;const j=await r.json();const d={t:Date.now(),p:j.prices.map(x=>x[1])};localStorage.setItem(key,JSON.stringify(d));return{...d,live:true}}catch(e){const c=localStorage.getItem(key);if(c)return{...JSON.parse(c),live:false};throw e}}
+let last=null;
+async function run(){const id=$('coin').value;$('stat').textContent='Loading live data...';$('out').innerHTML='';
+try{const d=await get(id);$('stat').textContent=d.live?'Live from CoinGecko, daily prices, 180 days':'Offline or rate-limited. Showing saved data from '+new Date(d.t).toLocaleString();analyze(d.p,id)}catch(e){$('stat').textContent='Could not load data. Wait a minute (free limit) and tap Analyze again.'}}
+function analyze(p,id){const n=p.length,P=p[n-1],r=p.slice(1).map((v,i)=>Math.log(v/p[i])),sig=sd(r),ann=sig*Math.sqrt(365),r30=sd(r.slice(-30));
+const s20=sma(p,20),s50=sma(p,50),e12=ema(p,12),e26=ema(p,26),mac=e12.map((v,i)=>v-e26[i]),sg=ema(mac,9),hist=mac[n-1]-sg[n-1],R=rsi(p);
+const w=p.slice(-20),m=w.reduce((x,y)=>x+y)/20,s=sd(w),pb=(P-(m-2*s))/(4*s);
+const e7=ema(p,7),d1=(e7[n-1]-e7[n-4])/3/P,d2=((e7[n-1]-e7[n-4])-(e7[n-4]-e7[n-7]))/9/P;
+let I=0;for(let i=n-30;i<n-1;i++){const a=(p[i]-s20[i])/s20[i],b=(p[i+1]-s20[i+1])/s20[i+1];I+=(a+b)/2}
+let sc=0;sc+=P>s50[n-1]?1:-1;sc+=hist>0?1:-1;sc+=R<30?1:R>70?-1:0;sc+=d1>0?1:-1;sc+=d2>0?.5:-.5;sc+=pb<.1?1:pb>.9?-1:0;
+const lab=sc>=2?['Leans bullish','up']:sc<=-2?['Leans bearish','dn']:['No clear edge','wn'];
+const sim=mc(P,sig,30),q=x=>sim[Math.floor(x*sim.length)],pUp=sim.filter(x=>x>P).length/sim.length,pD=sim.filter(x=>x<P*.8).length/sim.length;
+let peak=0,mdd=0;p.forEach(v=>{peak=Math.max(peak,v);mdd=Math.min(mdd,v/peak-1)});
+const stop=Math.min(.5,2*sig*Math.sqrt(7)),hint=[];
+if(ann>.9)hint.push('Very volatile: daily swings of '+f(sig*100,1)+'% are normal here. Use small size.');
+if(R>70)hint.push('Overbought: chasing now often means buying near a short-term top.');
+if(R<30)hint.push('Oversold: bounces are common, but a falling coin can stay oversold.');
+if(P<s50[n-1])hint.push('Below the 50-day average: the trend is down. Many beginners wait for it to turn.');
+hint.push('Safer beginner method: split your money into equal buys every week or month (dollar-cost averaging) instead of one big timing bet.');
+last={P,stop,id};
+$('out').innerHTML=`<div class="card"><small>${COINS[id]} price</small><div class="verdict">$${f(P,P<1?4:2)}</div><div class="verdict ${lab[1]}">${lab[0]}</div><small>Signal score ${sc>0?'+':''}${sc} on a scale of about -5 to +5. Treat it as a reading of recent momentum, not a forecast.</small><canvas id="cv"></canvas></div>
+<div class="card"><h2>The numbers</h2><table>
+<tr><td>Daily volatility (σ)</td><td>${f(sig*100,2)}%</td></tr><tr><td>Yearly volatility</td><td>${f(ann*100,0)}%</td></tr><tr><td>Worst fall in 180 days</td><td class="dn">${f(mdd*100,0)}%</td></tr>
+<tr><td>RSI (14)</td><td>${f(R,0)}</td></tr><tr><td>MACD histogram</td><td class="${hist>0?'up':'dn'}">${hist>0?'positive':'negative'}</td></tr><tr><td>Bollinger %B</td><td>${f(pb,2)}</td></tr>
+<tr><td>Slope dP/dt (daily)</td><td class="${d1>0?'up':'dn'}">${f(d1*100,2)}%</td></tr><tr><td>Curvature d²P/dt²</td><td class="${d2>0?'up':'dn'}">${d2>0?'speeding up':'slowing down'}</td></tr>
+<tr><td>30-day pressure ∫</td><td>${f(I*100,1)}%·days</td></tr></table></div>
+<div class="card"><h2>30-day odds (3,000 simulations)</h2><table>
+<tr><td>Chance price ends higher</td><td>${f(pUp*100,0)}%</td></tr><tr><td>Chance of a 20%+ drop</td><td class="dn">${f(pD*100,0)}%</td></tr>
+<tr><td>Bad case (5th percentile)</td><td>$${f(q(.05),P<1?4:0)}</td></tr><tr><td>Middle (50th)</td><td>$${f(q(.5),P<1?4:0)}</td></tr><tr><td>Good case (95th)</td><td>$${f(q(.95),P<1?4:0)}</td></tr></table>
+<p class="note">Odds near 50% mean the maths sees no edge. Big gaps between bad and good case are the real message: your money can swing hard either way.</p></div>
+<div class="card risk"><h2>Hints</h2>${hint.map(h=>'<p>'+h+'</p>').join('')}</div>`;
+draw(p,s20);size()}
+function draw(p,s){const c=$('cv'),x=c.getContext('2d'),W=c.width=c.clientWidth*2,H=c.height=300,a=p.slice(-90),b=s.slice(-90),lo=Math.min(...a),hi=Math.max(...a);
+const X=i=>i/(a.length-1)*W,Y=v=>H-8-(v-lo)/(hi-lo)*(H-16),ln=(arr,col)=>{x.beginPath();x.strokeStyle=col;x.lineWidth=3;let st=0;arr.forEach((v,i)=>{if(v==null)return;st?x.lineTo(X(i),Y(v)):x.moveTo(X(i),Y(v));st=1});x.stroke()};
+ln(b,'#c27c0e');ln(a,getComputedStyle(document.body).color)}
+function size(){if(!last)return;const cap=+$('cap').value,rk=+$('rk').value;if(!cap||!rk){$('size').innerHTML='';return}
+const risk=cap*rk/100,pos=Math.min(cap,risk/last.stop);$('size').innerHTML=`<table><tr><td>Stop-loss distance (2 × weekly σ)</td><td>${f(last.stop*100,1)}%</td></tr><tr><td>Exit if price falls to</td><td>$${f(last.P*(1-last.stop),last.P<1?4:2)}</td></tr><tr><td>Most you lose if the stop works</td><td class="dn">$${f(risk)}</td></tr><tr><td>Position size</td><td>$${f(pos)}</td></tr></table><p class="note">Fast crashes can jump past a stop, so the real loss can be bigger. Risking 1% per trade is a common ceiling.</p>`}
+$('go').onclick=run;$('cap').oninput=$('rk').oninput=size;
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
